@@ -10,11 +10,22 @@ PLAYER_CONFIDENCE = 0.35
 NUMBER_CONFIDENCE = 0.6
 
 
-def boxes(model, frame, word, confidence, size):
-    """[(x1, y1, x2, y2, confidence)] for classes whose name contains one of the words."""
-    result = model.predict(frame, conf=confidence, imgsz=size, verbose=False)[0]
-    return [(*map(float, xyxy), float(c)) for xyxy, c, k in zip(result.boxes.xyxy.tolist(), result.boxes.conf.tolist(), result.boxes.cls.tolist())
-            if any(w in result.names[int(k)] for w in word)]
+def look(model, frame, size):
+    """[(x1, y1, x2, y2, confidence, class name)] for everything the model sees."""
+    result = model.predict(frame, conf=min(BALL_CONFIDENCE, PLAYER_CONFIDENCE), imgsz=size, verbose=False)[0]
+    found = result.boxes
+    return [(*map(float, xyxy), float(c), result.names[int(k)]) for xyxy, c, k in zip(found.xyxy.tolist(), found.conf.tolist(), found.cls.tolist())]
+
+
+def analyse_frame(frame, ball_models, player_model, number_model=None, size=1920):
+    seen = {}  # a model used for both jobs runs once
+    for model in [*ball_models.values(), player_model]:
+        if id(model) not in seen:
+            seen[id(model)] = look(model, frame, size)
+    ball = [((x1 + x2) / 2, (y1 + y2) / 2, c, name) for name, model in ball_models.items()
+            for x1, y1, x2, y2, c, kind in seen[id(model)] if "ball" in kind and c >= BALL_CONFIDENCE]
+    people = [b for b in seen[id(player_model)] if ("person" in b[5] or "player" in b[5]) and b[4] >= PLAYER_CONFIDENCE]
+    return {"ball": ball, "players": [[*b[:5], shirt(frame, b), number(number_model, frame, b)] for b in people]}
 
 
 def shirt(frame, box):
@@ -48,10 +59,7 @@ def video(path, ball_models, player_model, number_model=None, skip=0, size=1920)
         t += 1
         if t <= skip:
             continue
-        ball = [((x1 + x2) / 2, (y1 + y2) / 2, c, name) for name, m in ball_models.items()
-                for x1, y1, x2, y2, c in boxes(m, frame, ("ball",), BALL_CONFIDENCE, size)]
-        people = [[*b, shirt(frame, b), number(number_model, frame, b)] for b in boxes(player_model, frame, ("person", "player"), PLAYER_CONFIDENCE, size)]
-        out.append({"ball": ball, "players": people})
+        out.append(analyse_frame(frame, ball_models, player_model, number_model, size))
     capture.release()
     return fps, out
 
@@ -61,7 +69,7 @@ def run(folder):
     folder = Path(folder)
     settings = json.loads((folder / "match.config.json").read_text(encoding="utf8"))
     models = {name: YOLO(name) for name in settings["ball models"]}
-    player_model = YOLO(settings["player model"])
+    player_model = models.get(settings["player model"]) or YOLO(settings["player model"])
     number_model = YOLO(settings["number model"]) if settings.get("number model") else None
     out = {}
     for side in ("left", "right"):
