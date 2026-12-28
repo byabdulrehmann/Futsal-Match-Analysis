@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Futsal match replay</title>
+<style>
+body { color-scheme: dark; margin: 0; background: #0c0b0e; color: #f8f4ee; font: 15px/1.5 system-ui, sans-serif; overflow: hidden }
+canvas { display: block }
+#side { position: fixed; top: 0; right: 0; bottom: 84px; width: 270px; box-sizing: border-box; padding: 16px; overflow: auto; scrollbar-width: thin }
+#side button { display: block; width: 100%; padding: 5px 8px; border: 0; border-radius: 6px; background: none; color: #aaa59d; font: inherit; text-align: left; cursor: pointer }
+#side button:hover, #side button.now { background: #232127; color: #f8f4ee }
+#bar { position: fixed; left: 24px; right: 24px; bottom: 20px; display: flex; gap: 16px; align-items: center; font-variant-numeric: tabular-nums }
+#bar input { flex: 1; accent-color: #a6ce3a }
+#play { width: 72px; padding: 8px 0; border: 0; border-radius: 8px; background: #f8f4ee; color: #0c0b0e; font: inherit; cursor: pointer }
+#ball { position: fixed; left: 24px; top: 20px; font-variant-numeric: tabular-nums }
+button:focus-visible, input:focus-visible { outline: 2px solid #a6ce3a; outline-offset: 2px }
+@media (max-width: 700px) { #side { display: none } }
+</style>
+<div id="ball"></div>
+<div id="side" aria-label="Match events"></div>
+<div id="bar"><button id="play">Pause</button><input id="time" type="range" min="0" value="0" aria-label="Match time"><span id="clock"></span></div>
+<script type="importmap">{"imports": {"three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script id="data" type="application/json">__MATCH__</script>
+<script type="module">
+import * as THREE from "three"
+import { OrbitControls } from "three/addons/controls/OrbitControls.js"
+
+const match = JSON.parse(document.getElementById("data").textContent)
+const colours = { A: 0xf8f4ee, B: 0xa6ce3a, null: 0x7d7981 }
+const scene = new THREE.Scene()
+scene.background = new THREE.Color(0x0c0b0e)
+const view = new THREE.PerspectiveCamera(42, 1, 0.1, 300)
+const renderer = new THREE.WebGLRenderer({ antialias: true })
+document.body.prepend(renderer.domElement)
+// The data has z up and the origin in a corner. Three.js has y up.
+const at = (x, y, z) => new THREE.Vector3(x - match.pitch.length / 2, z, match.pitch.width / 2 - y)
+const orbit = new OrbitControls(view, renderer.domElement)
+orbit.maxPolarAngle = 1.5
+scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 3))
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(match.pitch.length + 5, match.pitch.width + 5), new THREE.MeshBasicMaterial({ color: 0x1b1a1f }))
+floor.rotation.x = -Math.PI / 2
+floor.position.y = -0.03
+scene.add(floor)
+for (const line of match.pitch.lines)
+  scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(line.map(p => at(...p))), new THREE.LineBasicMaterial({ color: 0x8d8891 })))
+
+function label(text, team) {
+  const c = document.createElement("canvas")
+  c.width = c.height = 64
+  const g = c.getContext("2d")
+  g.font = "600 44px system-ui"
+  g.textAlign = "center"
+  g.fillStyle = "#" + colours[team].toString(16)
+  g.fillText(text, 32, 48)
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c) }))
+  s.position.y = 1.5
+  return s
+}
+const people = match.players.map(p => {
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 1.2, 6, 16), new THREE.MeshLambertMaterial({ color: colours[p.team] }))
+  if (p.number) body.add(label(p.number, p.team))
+  scene.add(body)
+  return body
+})
+const ball = new THREE.Mesh(new THREE.SphereGeometry(0.16, 20, 14), new THREE.MeshBasicMaterial({ color: 0xffb43c }))
+const trail = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffb43c }))
+trail.frustumCulled = false
+scene.add(ball, trail)
+
+const $ = id => document.getElementById(id)
+const name = id => { const p = match.players.find(p => p.id === id); return p.team + (p.number ?? "?") }
+const clock = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0")
+const rows = match.events.map(e => {
+  const b = document.createElement("button")
+  b.textContent = `${clock(e.time)}  ${name(e.player)} ${e.type}` + (e.to ? ` to ${name(e.to)}` : `, ${e.speed} m/s${e.goal ? ", goal" : ""}`)
+  b.onclick = () => { time = Math.max(0, e.time - 1); draw() }
+  $("side").append(b)
+  return b
+})
+let time = 0, playing = true, last
+$("time").max = match.frames - 1
+$("time").oninput = e => { time = e.target.value / match.fps; draw() }
+$("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play" }
+
+function draw() {
+  const t = Math.min(match.frames - 1, Math.floor(time * match.fps))
+  match.players.forEach((p, i) => {
+    const q = p.position[t]
+    people[i].visible = !!q
+    if (q) people[i].position.copy(at(q[0], q[1], 0.88))
+  })
+  const b = match.ball.position[t]
+  ball.visible = !!b
+  if (b) ball.position.copy(at(...b))
+  trail.geometry.dispose()
+  trail.geometry = new THREE.BufferGeometry().setFromPoints(match.ball.position.slice(Math.max(0, t - 15), t + 1).filter(Boolean).map(p => at(...p)))
+  $("ball").textContent = b ? `Ball ${Math.round(match.ball.speed[t])} m/s, height ${b[2].toFixed(1)} m` : "Ball out of play"
+  $("time").value = t
+  $("clock").textContent = `${clock(time)} / ${clock(match.frames / match.fps)}`
+  const now = match.events.findLastIndex(e => e.time <= time)
+  rows.forEach((r, i) => r.classList.toggle("now", i === now))
+}
+function resize() {
+  const width = innerWidth > 700 ? innerWidth - 270 : innerWidth, height = innerHeight - 84
+  renderer.setSize(width, height)
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+  view.aspect = width / height
+  view.updateProjectionMatrix()
+}
+addEventListener("resize", resize)
+resize()
+// Far enough back to fit the whole pitch in a narrow window
+view.position.set(0, 0.62, 0.78).multiplyScalar(Math.max(36, 56 / view.aspect))
+renderer.setAnimationLoop(ms => {
+  if (playing && last) { time = (time + (ms - last) / 1000) % (match.frames / match.fps); draw() }
+  last = ms
+  orbit.update()
+  renderer.render(scene, view)
+})
+draw()
+</script>
+</html>
