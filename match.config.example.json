@@ -1,0 +1,7 @@
+{
+  "ball models": ["yolo11x.pt", "yolov8x.pt", "yolov9e.pt"],
+  "player model": "yolo11m.pt",
+  "number model": null,
+  "image size": 1920,
+  "skip": {"left": 0, "right": 0}
+}
