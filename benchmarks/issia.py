@@ -24,7 +24,7 @@ from futsal import pitch
 
 pitch.LENGTH, pitch.WIDTH = 105.0, 68.0  # a football pitch; set before the other modules read it
 from futsal import ball, detect, players
-from futsal.camera import Camera
+from futsal.camera import Camera, triangulate
 
 FPS, CAMERAS = 25, (3, 4)
 WEIGHTS = ("yolo-sn-ball.pt", "yolo11m.pt", "yolov8m.pt")
@@ -92,8 +92,11 @@ def score(folder, start, end):
         hits = [np.mean([any(d[3] == name and np.hypot(d[0] - p[0], d[1] - p[1]) < 15 for d in f["ball"])
                          for f, p, m in zip(v, q, k) if m]) for v, q, k in zip(views, pixels, marked)]
         print(f"  {name:18} sees the ball in {hits[0]:.0%} and {hits[1]:.0%} of them")
-    position, speed, source = ball.track(cams, [[f["ball"] for f in v] for v in views], FPS)
+    balls = [[f["ball"] for f in v] for v in views]
     known = ~np.isnan(where[:, 0])
+    gap = [np.median(triangulate(*c, *pixels[:, known])[1]) for c in (cams, ball.line_up(cams, balls))]
+    print(f"  the cameras miss each other at the marked ball by {gap[0]:.1f} px as published, {gap[1]:.1f} px after line_up")
+    position, speed, source = ball.track(cams, balls, FPS)
     found = known & ~np.isnan(position[:, 0])
     error = np.linalg.norm(position[found] - where[found], axis=1)
     near = (error < 1).sum()

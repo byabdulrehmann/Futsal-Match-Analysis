@@ -1,7 +1,7 @@
 """Ball: merge several detectors, triangulate, pick one consistent path, then smooth it in both directions."""
 import numpy as np
 
-from .camera import triangulate
+from .camera import align, triangulate
 from .pitch import LENGTH, WIDTH
 
 MERGE_PX = 14        # detections closer than this are the same object
@@ -43,12 +43,32 @@ def drop_static(frames):
     return [np.array([c for c in f if moving(c[0], c[1])]).reshape(-1, 3) for f in frames]
 
 
-def candidates_3d(cameras, left, right):
-    """Every pair of detections in one frame that could be a real ball. Rows of (x, y, z, score)."""
+def line_up(cameras, detections):
+    """Fine-tune both calibrations with the best ball candidate of each frame, where the two cameras roughly agree."""
+    best = [[f[f[:, 2].argmax(), :2] if len(f) else (np.nan, np.nan) for f in map(merge, d)] for d in detections]
+    left, right = np.array(best[0]), np.array(best[1])
+    pair = ~np.isnan(left[:, 0] + right[:, 0])
+    left, right = left[pair], right[pair]
+    if not len(left):
+        return cameras
+    near = triangulate(*cameras, left, right)[1] < 0.02 * cameras[0].size[0]
+    left, right = left[near], right[near]
+    if len(left) < 25:  # too few to trust
+        return cameras
+    step = len(left) // 2000 + 1
+    return align(*cameras, left[::step], right[::step])
+
+
+def candidates_3d(cameras, aligned, left, right):
+    """Every pair of detections in one frame that could be a real ball. Rows of (x, y, z, score).
+
+    The aligned cameras decide what belongs together. The original ones give the position, as they were measured on the pitch.
+    """
     if not len(left) or not len(right):
         return np.empty((0, 4))
     i, j = np.indices((len(left), len(right))).reshape(2, -1)
-    points, error = triangulate(*cameras, left[i, :2], right[j, :2])
+    points, _ = triangulate(*cameras, left[i, :2], right[j, :2])
+    _, error = triangulate(*aligned, left[i, :2], right[j, :2])
     x, y, z = points.T
     ok = (error < MAX_REPROJECTION) & (x > -4) & (x < LENGTH + 4) & (y > -4) & (y < WIDTH + 4) & (z > -0.4) & (z < 12)
     score = left[i, 2] + right[j, 2] - error / MAX_REPROJECTION
@@ -143,7 +163,8 @@ def smooth(path, noise, fps, acceleration=120.0):
 def track(cameras, detections, fps):
     """Detections from both cameras to a 3D path, speed, and how each position was found."""
     views = [drop_static([merge(f) for f in d]) for d in detections]
-    path = best_path([candidates_3d(cameras, a, b) for a, b in zip(*views)], fps)
+    aligned = line_up(cameras, detections)
+    path = best_path([candidates_3d(cameras, aligned, a, b) for a, b in zip(*views)], fps)
     both = ~np.isnan(path[:, 0])
     path, one = add_single_view(cameras, views, path, fps)
     position, speed = smooth(path, np.where(one, 0.4, 0.08), fps)

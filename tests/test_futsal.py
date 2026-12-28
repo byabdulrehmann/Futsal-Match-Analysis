@@ -153,3 +153,16 @@ def test_views_that_disagree_about_the_feet_are_lined_up():
     view = lambda shift: [(where + (0, shift), np.full(3, 0.3), np.full((3, 3), 50.0), [None] * 3)]
     left, right = players.line_up(view(-0.5), view(0.7))
     assert np.allclose(left[0][0], right[0][0])
+
+
+def test_two_slightly_wrong_calibrations_are_made_to_agree():
+    real = simulate.cameras()
+    rng = np.random.default_rng(1)
+    points = np.c_[rng.uniform(3, 37, 200), rng.uniform(2, 18, 200), rng.uniform(0.1, 2, 200)]
+    pixels = [c.project(points) for c in real]
+    wrong = [real[0], real[1].moved([0.012, -0.008, 0.01, 0.2, -0.2, 0.2, 0.02])]
+    pixels[0][:20] += 30  # some pairs are not the same object
+    views = [[[(*p, 0.8, "model")] for p in v] for v in pixels]
+    gap = lambda cameras: np.median(triangulate(*cameras, *(v[20:] for v in pixels))[1])
+    assert gap(wrong) > 5 and gap(ball.line_up(wrong, views)) < 1
+    assert ball.line_up(wrong, [v[:10] for v in views]) is wrong  # too few to trust
