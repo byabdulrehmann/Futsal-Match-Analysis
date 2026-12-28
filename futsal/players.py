@@ -1,9 +1,9 @@
 """Players: put both cameras on one map, follow each person in metres, then assign teams and shirt numbers."""
 from collections import Counter
+from itertools import combinations
 
 import cv2
 import numpy as np
-from scipy.cluster.vq import kmeans2
 from scipy.optimize import linear_sum_assignment
 
 from .ball import smooth
@@ -155,16 +155,25 @@ def teams(tracks):
     colours = np.array([k.colour for k in tracks])
     if len(tracks) < 2:
         return ["A"] * len(tracks)
-    weights = np.repeat(colours, [max(1, len(k.times) // 25) for k in tracks], axis=0)
-    centres, _ = kmeans2(weights.astype(float), 2, minit="++", seed=0)
-    centres = centres[centres[:, 0].argsort()[::-1]]
-    distance = np.linalg.norm(colours[:, None] - centres[None], axis=2)
-    limit = max(np.linalg.norm(centres[0] - centres[1]) / 2, 15)
-    return ["AB"[d.argmin()] if d.min() < limit else None for d in distance]
+    weights = [len(k.times) for k in tracks]
+    distance = np.minimum(np.linalg.norm(colours[:, None] - colours[None], axis=2), COLOUR)  # an odd shirt cannot pull a team towards it
+    # The two shirts that leave everyone else closest to one of them
+    a, b = min(combinations(range(len(tracks)), 2), key=lambda p: np.dot(weights, np.minimum(distance[p[0]], distance[p[1]])))
+    if colours[a, 0] < colours[b, 0]:
+        a, b = b, a
+    return [None if min(d[a], d[b]) >= COLOUR else "A" if d[a] <= d[b] else "B" for d in distance]
+
+
+def line_up(left, right):
+    """Boxes end slightly below the feet, so each camera puts people too close to itself. Move the two views together."""
+    apart = [r[0][j] - l[0][i] for l, r in zip(left, right) for i, j in match(gap(l, r), 1.0)]
+    half = np.median(apart, axis=0) / 2 if apart else np.zeros(2)
+    return [(l[0] + half, *l[1:]) for l in left], [(r[0] - half, *r[1:]) for r in right]
 
 
 def track(cameras, detections, fps):
-    frames = [combine(on_pitch(cameras[0], a), on_pitch(cameras[1], b)) for a, b in zip(*detections)]
+    views = [[on_pitch(camera, boxes) for boxes in view] for camera, view in zip(cameras, detections)]
+    frames = [combine(a, b) for a, b in zip(*line_up(*views))]
     tracks = stitch(follow(frames, fps), fps)
     out = []
     for i, (k, team) in enumerate(zip(tracks, teams(tracks)), 1):

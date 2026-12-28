@@ -132,3 +132,24 @@ def test_video_detection_with_a_stand_in_model(tmp_path):
     assert red > 180 and green < 40 and len(out[0]["players"]) == 1
     with pytest.raises(FileNotFoundError):
         detect.video(tmp_path / "none.mp4", {}, model)
+
+
+def test_a_ball_resting_for_two_seconds_is_kept():
+    resting = [np.array([[500.0, 300.0, 0.9]])] * 50 + [np.array([[500.0 + 20 * t, 300.0, 0.9]]) for t in range(100)]
+    assert all(len(f) for f in ball.drop_static(resting))
+
+
+def test_a_bright_referee_does_not_become_a_team():
+    def person(rgb):
+        k = players.Track()
+        k.times, k.colours = list(range(50)), [players.lab(rgb)] * 50
+        return k
+    shirts = [(225, 225, 230)] * 5 + [(60, 50, 90)] * 5 + [(200, 30, 30)] * 2
+    assert players.teams([person(s) for s in shirts]) == ["A"] * 5 + ["B"] * 5 + [None] * 2
+
+
+def test_views_that_disagree_about_the_feet_are_lined_up():
+    where = np.array([[10.0, 5.0], [20.0, 12.0], [30.0, 8.0]])
+    view = lambda shift: [(where + (0, shift), np.full(3, 0.3), np.full((3, 3), 50.0), [None] * 3)]
+    left, right = players.line_up(view(-0.5), view(0.7))
+    assert np.allclose(left[0][0], right[0][0])

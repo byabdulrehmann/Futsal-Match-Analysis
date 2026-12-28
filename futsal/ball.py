@@ -36,7 +36,7 @@ def drop_static(frames):
     for f in frames:
         for key in {(int(x // cell), int(y // cell)) for x, y, _ in f}:
             counts[key] = counts.get(key, 0) + 1
-    limit = max(STATIC_SHARE * len(frames), 25)
+    limit = max(STATIC_SHARE * len(frames), 100)  # a real ball can also rest for a few seconds
     def moving(x, y):
         i, j = int(x // cell), int(y // cell)
         return sum(counts.get((i + a, j + b), 0) for a in (-1, 0, 1) for b in (-1, 0, 1)) < limit
