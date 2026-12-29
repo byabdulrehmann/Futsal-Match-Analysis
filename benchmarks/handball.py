@@ -17,7 +17,8 @@ import numpy as np
 from scipy.optimize import least_squares, linear_sum_assignment
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from futsal import ball, detect, players
+from futsal.pitch import lines
+from futsal import ball, detect, players, review
 from futsal.camera import Camera
 
 SIZE, FPS, STEP = (3300, 450), 10, 3  # every third frame of a 30 fps video
@@ -149,5 +150,34 @@ def score(folder, name):
     return cam, people, position, times
 
 
+def draw(folder, name):
+    """Real frames 5, 15 and 25 s in, with the tracks on them, and a map of the middle one. Fixed times, not the best ones."""
+    cam, people, _, times = score(folder, name)
+    boxes, the_ball = labels(folder, name)
+    video, width, rows = cv2.VideoCapture(str(folder / f"{name}.mp4")), 2400, []
+    left, right, bottom = 800, 2000, 230  # where nearly all the play is; the full frame is too wide to see anyone
+    zoom = width / (right - left)
+    for second in (5, 15, 25):
+        k = min(second * FPS, len(times) - 1)
+        video.set(cv2.CAP_PROP_POS_FRAMES, times[k])
+        frame = cv2.resize(video.read()[1][:bottom, left:right], None, fx=zoom, fy=zoom, interpolation=cv2.INTER_CUBIC)
+        for p in people:
+            if not np.isnan(p["position"][k]).any():
+                x, y = cam.project([(*p["position"][k], 0)])[0] * zoom - [left * zoom, 0]
+                cv2.ellipse(frame, (int(x), int(y)), (26, 9), 0, 0, 360, (60, 180, 255), 3, cv2.LINE_AA)
+        rows += [frame, np.full((10, width, 3), review.INK, np.uint8)]
+    k = min(15 * FPS, len(times) - 1)
+    image, scale = np.full((1180, width, 3), review.INK, np.uint8), 54
+    pixel = lambda q: tuple(int(v) for v in (120 + q[0] * scale, 1130 - q[1] * scale))
+    for l in lines():
+        cv2.polylines(image, [np.array([pixel(q) for q in l])], False, (92, 84, 86), 2, cv2.LINE_AA)
+    for q in court(folder)(feet([b for i, b in boxes[times[k]].items() if i != the_ball])):
+        cv2.circle(image, pixel(q), 22, review.COLOURS["A"], 2, cv2.LINE_AA)
+    for p in people:
+        if not np.isnan(p["position"][k]).any():
+            cv2.circle(image, pixel(p["position"][k]), 11, (60, 180, 255), -1, cv2.LINE_AA)
+    cv2.imwrite(str(Path(__file__).resolve().parents[1] / "docs" / "real-handball.jpg"), np.vstack(rows + [image]), [cv2.IMWRITE_JPEG_QUALITY, 88])
+
+
 if __name__ == "__main__":
-    {"detect": run_models, "score": score}[sys.argv[2]](Path(sys.argv[1]), *sys.argv[3:])
+    {"detect": run_models, "score": score, "draw": draw}[sys.argv[2]](Path(sys.argv[1]), *sys.argv[3:])
