@@ -5,6 +5,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from .match import filmed
+
 BALL_CONFIDENCE = 0.08  # low on purpose: voting and the path search remove the wrong ones
 PLAYER_CONFIDENCE = 0.35
 NUMBER_CONFIDENCE = 0.6
@@ -72,7 +74,7 @@ def run(folder):
     player_model = models.get(settings["player model"]) or YOLO(settings["player model"])
     number_model = YOLO(settings["number model"]) if settings.get("number model") else None
     out = {}
-    for side in ("left", "right"):
+    for side in filmed(folder):
         rate, out[side] = video(folder / f"{side}.mp4", models, player_model, number_model, settings.get("skip", {}).get(side, 0), settings.get("image size", 1920))
         if out.setdefault("fps", rate) != rate:
             raise ValueError(f"the cameras must share a frame rate, got {out['fps']} and {rate}")

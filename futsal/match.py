@@ -8,21 +8,28 @@ from . import ball, events, pitch, players
 from .camera import Camera
 
 
+def filmed(folder):
+    """The cameras a match folder has video from. The right one is optional."""
+    return ("left", "right") if (Path(folder) / "right.mp4").exists() else ("left",)
+
+
 def load(folder):
     """Read calibration.json and detections.json from a match folder."""
     folder = Path(folder)
     calibration = json.loads((folder / "calibration.json").read_text(encoding="utf8"))
     detections = json.loads((folder / "detections.json").read_text(encoding="utf8"))
-    cameras = [Camera.from_points(calibration[side]["points"], calibration[side]["size"]) for side in ("left", "right")]
+    cameras = [Camera.from_points(calibration[side]["points"], calibration[side]["size"]) for side in ("left", "right") if side in calibration]
     return cameras, detections
 
 
 def analyse(cameras, detections):
     fps = detections["fps"]
-    views = [detections["left"], detections["right"]]
+    views = [detections[side] for side in ("left", "right") if side in detections]
+    if len(views) != len(cameras):
+        raise ValueError(f"{len(cameras)} calibrated cameras but detections from {len(views)}; run annotate and detect again")
     n = min(map(len, views))
     if n < fps:
-        raise ValueError("need at least one second of video from both cameras")
+        raise ValueError("need at least one second of video from every camera")
     position, speed, source = ball.track(cameras, [[f["ball"] for f in v[:n]] for v in views], fps)
     people = players.track(cameras, [[f["players"] for f in v[:n]] for v in views], fps)
     if not people:

@@ -75,6 +75,18 @@ def candidates_3d(cameras, aligned, left, right):
     return np.c_[points, score][ok]
 
 
+def candidates_on_floor(camera, seen):
+    """One camera cannot measure height, so every detection is placed on the floor. Rows of (x, y, z, score).
+
+    shortcut: a ball in the air lands too far from the camera, use two cameras when height matters.
+    """
+    if not len(seen):
+        return np.empty((0, 4))
+    x, y = camera.to_ground(seen[:, :2]).T
+    ok = (x > -4) & (x < LENGTH + 4) & (y > -4) & (y < WIDTH + 4)
+    return np.c_[x, y, np.full(len(x), 0.1), 2 * seen[:, 2]][ok]  # doubled to match the score of two cameras
+
+
 def best_path(frames, fps):
     """Choose at most one candidate a frame so the whole path is likely and physically possible."""
     reach = int(MAX_GAP * fps)
@@ -161,8 +173,12 @@ def smooth(path, noise, fps, acceleration=120.0):
 
 
 def track(cameras, detections, fps):
-    """Detections from both cameras to a 3D path, speed, and how each position was found."""
+    """Detections from one or two cameras to a 3D path, speed, and how each position was found."""
     views = [drop_static([merge(f) for f in d]) for d in detections]
+    if len(cameras) == 1:
+        path = best_path([candidates_on_floor(cameras[0], f) for f in views[0]], fps)
+        position, speed = smooth(path, np.full(len(path), 0.3), fps)
+        return position, speed, np.where(~np.isnan(path[:, 0]), "one camera", np.where(np.isnan(position[:, 0]), "", "filled"))
     aligned = line_up(cameras, detections)
     path = best_path([candidates_3d(cameras, aligned, a, b) for a, b in zip(*views)], fps)
     both = ~np.isnan(path[:, 0])
