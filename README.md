@@ -90,6 +90,7 @@ python -m futsal analyse my-match
 python -m futsal review my-match
 ```
 
+- With one camera, use only `left.mp4`. Players and passes along the floor still work, but height cannot be measured, so a ball in the air is placed too far from the camera.
 - `skip` in the config drops frames from the start of a video, so both begin at the same moment.
 - `number model` is an optional YOLO classifier whose class names are shirt numbers. Without one, players have no numbers and are easier to mix up.
 - `python -m futsal inspect my-match` opens the 3D positions in Rerun, for debugging.
