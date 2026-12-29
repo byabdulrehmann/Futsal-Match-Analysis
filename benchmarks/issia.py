@@ -8,6 +8,7 @@ Rename the "ID-3" and "ID-4" videos to cam3.avi and cam4.avi. Put them,
 issia_calibration.json, ISSIA-3D.csv and the YOLO weights in one folder, then:
   python benchmarks/issia.py FOLDER detect 1029 1089
   python benchmarks/issia.py FOLDER score 1029 1089
+  python benchmarks/issia.py FOLDER draw 1949 2133
 Frame numbers are those of ISSIA-3D.csv.
 """
 import ast
@@ -23,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from futsal import pitch
 
 pitch.LENGTH, pitch.WIDTH = 105.0, 68.0  # a football pitch; set before the other modules read it
-from futsal import ball, detect, players
+from futsal import ball, detect, players, review
 from futsal.camera import Camera, triangulate
 
 FPS, CAMERAS = 25, (3, 4)
@@ -110,6 +111,61 @@ def score(folder, start, end):
     return position, where, source, people
 
 
+def football_lines():
+    """Markings of the 105 by 68 m pitch. pitch.lines() has the futsal ones."""
+    L, W = pitch.LENGTH, pitch.WIDTH
+    arc = lambda x, a, b: [(x + 9.15 * np.cos(t), W / 2 + 9.15 * np.sin(t), 0) for t in np.radians(np.linspace(a, b, 60))]
+    out = [[(0, 0, 0), (L, 0, 0), (L, W, 0), (0, W, 0), (0, 0, 0)], [(L / 2, 0, 0), (L / 2, W, 0)], arc(L / 2, 0, 360)]
+    for end, way in ((0, 1), (L, -1)):
+        for deep, half in ((16.5, 20.16), (5.5, 9.16)):
+            x = end + way * deep
+            out.append([(end, W / 2 - half, 0), (x, W / 2 - half, 0), (x, W / 2 + half, 0), (end, W / 2 + half, 0)])
+        out.append([(end, W / 2 - 3.66, 0), (end, W / 2 - 3.66, 2.44), (end, W / 2 + 3.66, 2.44), (end, W / 2 + 3.66, 0)])
+        out.append(arc(end + way * 11, *((-53, 53) if way == 1 else (127, 233))))
+    return [np.array(k, float) for k in out]
+
+
+def draw(folder, start, end):
+    """Pictures of the results for the README. No video frames: the footage may not be published."""
+    position, where, _, people = score(folder, start, end)
+    t = end - start - 1  # the last frame, with the whole ball path behind it
+    docs, big = Path(__file__).resolve().parents[1] / "docs", 2
+    canvas = lambda w, h: np.full((h * big, w * big, 3), review.INK, np.uint8)
+    line = lambda image, points, colour, width: cv2.polylines(image, [np.int32(np.round(points))], False, colour, width * big, cv2.LINE_AA)
+    here = [p for p in people if not np.isnan(p["position"][t]).any()]
+    orange, grey = (60, 180, 255), (92, 84, 86)
+    path, marked = position[~np.isnan(position[:, 0])], where[~np.isnan(where[:, 0])]
+
+    image = canvas(1280, 840)
+    pixel = lambda q: np.array([64 + q[..., 0] * 10.97, 794 - q[..., 1] * 10.97]).T * big
+    for k in football_lines():
+        line(image, pixel(k), grey, 1)
+    for q in pixel(marked):
+        cv2.circle(image, tuple(map(int, q)), 5 * big, review.COLOURS["A"], big, cv2.LINE_AA)
+    line(image, pixel(path), orange, 2)
+    for p in here:
+        cv2.circle(image, tuple(map(int, pixel(p["position"][t]))), 9 * big, review.COLOURS[p["team"]], -1, cv2.LINE_AA)
+    cv2.circle(image, tuple(map(int, pixel(position[t]))), 6 * big, orange, -1, cv2.LINE_AA)
+    cv2.imwrite(str(docs / "real-match.png"), image)
+
+    views = []
+    for camera in cameras(folder):
+        image, scale = canvas(640, 360), 640 * big / camera.size[0]
+        for k in football_lines():
+            k = np.concatenate([np.linspace(a, b, 40) for a, b in zip(k, k[1:])])
+            depth = (k @ camera.R.T + camera.t)[:, 2]
+            for piece in np.split(np.arange(len(k)), np.flatnonzero(np.diff(depth > 1)) + 1):
+                if depth[piece[0]] > 1:
+                    line(image, np.clip(camera.project(k[piece]) * scale, -20000, 20000), grey, 1)
+        for p in here:
+            foot, head = camera.project([(*p["position"][t], 0), (*p["position"][t], 1.8)]) * scale
+            line(image, [foot, head], review.COLOURS[p["team"]], 5)
+        line(image, camera.project(path) * scale, orange, 2)
+        cv2.circle(image, tuple(map(int, camera.project(position[t:t + 1])[0] * scale)), 5 * big, orange, -1, cv2.LINE_AA)
+        views.append(image)
+    cv2.imwrite(str(docs / "real-cameras.png"), np.hstack([views[0], np.full((360 * big, 8, 3), 70, np.uint8), views[1]]))
+
+
 if __name__ == "__main__":
     folder, command, start, end = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
-    {"detect": run_models, "score": score}[command](folder, start, end)
+    {"detect": run_models, "score": score, "draw": draw}[command](folder, start, end)
