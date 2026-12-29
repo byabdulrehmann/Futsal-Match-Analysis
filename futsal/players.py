@@ -1,4 +1,4 @@
-"""Players: put both cameras on one map, follow each person in metres, then assign teams and shirt numbers."""
+"""Players: put every camera on one map, follow each person in metres, then assign teams and shirt numbers."""
 from collections import Counter
 from itertools import combinations
 
@@ -173,7 +173,7 @@ def line_up(left, right):
 
 def track(cameras, detections, fps):
     views = [[on_pitch(camera, boxes) for boxes in view] for camera, view in zip(cameras, detections)]
-    frames = [combine(a, b) for a, b in zip(*line_up(*views))]
+    frames = [combine(a, b) for a, b in zip(*line_up(*views))] if len(views) == 2 else views[0]
     tracks = stitch(follow(frames, fps), fps)
     out = []
     for i, (k, team) in enumerate(zip(tracks, teams(tracks)), 1):

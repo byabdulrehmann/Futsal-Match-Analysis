@@ -5,6 +5,7 @@ from pathlib import Path
 import cv2
 
 from .camera import Camera
+from .match import filmed
 from .pitch import KEYPOINTS
 
 
@@ -37,7 +38,7 @@ def points(frame, title):
 
 def run(folder):
     folder, out = Path(folder), {}
-    for side in ("left", "right"):
+    for side in filmed(folder):
         capture = cv2.VideoCapture(str(folder / f"{side}.mp4"))
         ok, frame = capture.read()
         capture.release()

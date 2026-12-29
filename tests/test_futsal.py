@@ -5,7 +5,7 @@ import cv2
 import numpy as np
 import pytest
 
-from futsal import ball, detect, events, match, players, simulate
+from futsal import ball, detect, events, match, players, review, simulate
 from futsal.camera import Camera, triangulate
 
 
@@ -166,3 +166,24 @@ def test_two_slightly_wrong_calibrations_are_made_to_agree():
     gap = lambda cameras: np.median(triangulate(*cameras, *(v[20:] for v in pixels))[1])
     assert gap(wrong) > 5 and gap(ball.line_up(wrong, views)) < 1
     assert ball.line_up(wrong, [v[:10] for v in views]) is wrong  # too few to trust
+
+
+def test_one_camera_is_enough_for_players_and_a_ball_on_the_floor(tmp_path):
+    calibration, detections, truth = simulate.match(10, seed=4)
+    simulate.video(tmp_path / "left.mp4", truth["cameras"][0], truth, 25)
+    for name, data in (("calibration", calibration), ("detections", detections)):
+        data.pop("right")
+        (tmp_path / f"{name}.json").write_text(json.dumps(data))
+    cameras, seen = match.load(tmp_path)
+    result = match.analyse(cameras, seen)
+    s = simulate.score(result, truth)
+    assert len(cameras) == 1 and s["players found"] > 0.9 and s["player median error"] < 0.4
+    low = truth["ball"][:, 2] < 0.2
+    error = np.linalg.norm(result["ball"]["position"][low, :2] - truth["ball"][low, :2], axis=1)
+    assert np.mean(error < 1) > 0.8
+    review.write(tmp_path, cameras, result)
+    video = cv2.VideoCapture(str(tmp_path / "review.mp4"))
+    assert video.get(cv2.CAP_PROP_FRAME_COUNT) == 250 and video.get(cv2.CAP_PROP_FRAME_WIDTH) == 1280
+    video.release()
+    with pytest.raises(ValueError, match="1 calibrated cameras"):
+        match.analyse(cameras, {**seen, "right": seen["left"]})

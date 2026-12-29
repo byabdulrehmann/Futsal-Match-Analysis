@@ -1,9 +1,10 @@
-"""Review video: both cameras with the tracks drawn on them, above a map of the pitch."""
+"""Review video: each camera with the tracks drawn on it, above a map of the pitch."""
 from pathlib import Path
 
 import cv2
 import numpy as np
 
+from .match import filmed
 from .pitch import LENGTH, WIDTH, lines
 
 COLOURS = {"A": (238, 244, 248), "B": (58, 206, 166), None: (150, 150, 150)}  # BGR
@@ -14,14 +15,15 @@ def text(image, words, at, colour=(238, 244, 248), size=0.5):
     cv2.putText(image, words, at, cv2.FONT_HERSHEY_SIMPLEX, size, colour, 1, cv2.LINE_AA)
 
 
-def camera_view(frame, camera, match, t):
-    frame = cv2.resize(frame, (640, 360))
-    scale = 640 / camera.size[0]
+def camera_view(frame, camera, match, t, width=640):
+    height = round(width * camera.size[1] / camera.size[0])
+    frame = cv2.resize(frame, (width, height))
+    scale = width / camera.size[0]
     for p in match["players"]:
         if np.isnan(p["position"][t]).any():
             continue
         x, y = camera.project([(*p["position"][t], 0)])[0] * scale
-        if 0 <= x < 640 and 0 <= y < 360:
+        if 0 <= x < width and 0 <= y < height:
             cv2.ellipse(frame, (int(x), int(y)), (13, 5), 0, 0, 360, COLOURS[p["team"]], 2, cv2.LINE_AA)
             text(frame, p["number"] or "", (int(x) + 12, int(y) + 12), COLOURS[p["team"]], 0.4)
     trail = match["ball"]["position"][max(0, t - 12):t + 1]
@@ -57,15 +59,19 @@ def map_view(match, t, size=(1280, 440)):
 
 def write(folder, cameras, match, skip=None):
     folder, skip = Path(folder), skip or {}
-    captures = [cv2.VideoCapture(str(folder / f"{side}.mp4")) for side in ("left", "right")]
-    for capture, side in zip(captures, ("left", "right")):
+    sides = filmed(folder)
+    captures = [cv2.VideoCapture(str(folder / f"{side}.mp4")) for side in sides]
+    for capture, side in zip(captures, sides):
         for _ in range(skip.get(side, 0)):
             capture.grab()
-    out = cv2.VideoWriter(str(folder / "review.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), match["fps"], (1280, 800))
+    out = None
     for t in range(match["frames"]):
         frames = [c.read() for c in captures]
         if not all(ok for ok, _ in frames):
             raise ValueError(f"a video ended early, at frame {t} of {match['frames']}")
-        views = [camera_view(f, c, match, t) for (_, f), c in zip(frames, cameras)]
-        out.write(np.vstack([np.hstack(views), map_view(match, t)]))
+        views = [camera_view(f, c, match, t, 1280 // len(sides)) for (_, f), c in zip(frames, cameras)]
+        image = np.vstack([np.hstack(views), map_view(match, t)])
+        if out is None:
+            out = cv2.VideoWriter(str(folder / "review.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), match["fps"], image.shape[1::-1])
+        out.write(image)
     out.release()
