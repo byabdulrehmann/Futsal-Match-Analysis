@@ -22,7 +22,7 @@ This makes a one-minute match, films it with two virtual 4K cameras, runs the an
 1. **Calibrate.** You click known points on the pitch, such as corners and goalposts. From these the code works out where each camera is, so pixels become metres.
 2. **Detect.** Several YOLO models look for the ball, and one looks for players. Weak detections are kept on purpose.
 3. **Vote.** Detections in the same place count as one candidate, and it scores higher when more models agree.
-4. **Triangulate.** Each camera says the ball is somewhere along a line. Where the two lines meet is its position, including height.
+4. **Triangulate.** Each camera says the ball is somewhere along a line. Where the two lines meet is its position, including height. If the calibration is slightly off, the cameras are first fine-tuned to agree on which ball is which.
 5. **Choose a path.** A search over the whole match picks the most likely route for the ball and rejects impossible jumps. This works because the match has already been played, so later frames can explain earlier ones.
 6. **Smooth.** A Kalman filter runs forwards and then backwards, which removes noise without adding delay.
 7. **Follow players.** Both cameras are merged on one map. Teams come from shirt colour, and shirt numbers from repeated readings.
@@ -49,19 +49,24 @@ The simulated ball detectors are set to miss often: the first one sees the ball 
 
 ## Results on a real match
 
-I found no public two-camera futsal footage, so I tested on football: two facing Full HD cameras from the ISSIA dataset, with the ball marked by hand. Both clips are short.
+I found no public two-camera futsal footage, so I tested on football: two facing Full HD cameras from the ISSIA dataset, with the ball marked by hand. All three clips are short and come from the same match.
 
-| | Clip 1, used to fix the code | Clip 2, code locked first |
-|---|---|---|
-| Length | 60 frames, 2.4 s | 184 frames, 7.4 s |
-| Best YOLO model saw the ball | 100% and 95% of frames | 99% and 100% of frames |
-| **Ball position found in 3D** | 60 of 60 frames | **97 of 174 frames (56%)** |
-| Typical distance from the marked ball | 3 cm | 8 cm |
-| 95% of found positions within | 12 cm | 13 cm |
+| | Clip 1 | Clip 2 | Clip 3 |
+|---|---|---|---|
+| Role | used to fix the code | first fair test, before the calibration fix | **second fair test, after the fix** |
+| Length | 60 frames, 2.4 s | 184 frames, 7.4 s | 184 frames, 7.4 s |
+| Best YOLO model saw the ball, per camera | 100% and 95% of frames | 99% and 100% | 99% and 97% |
+| **Ball position found in 3D** | 60 of 60 marked frames | **97 of 174 (56%)** | **165 of 165 (100%)** |
+| Typical distance from the marked ball | 3 cm | 8 cm | 5 cm |
+| 95% of found positions within | 12 cm | 13 cm | 11 cm |
 
-**Clip 2 is the fair test, and it lost the ball in 44% of frames.** YOLO was not the problem. When the ball was near the edge of the picture, the two cameras disagreed about where it was by more than the 12 pixels the code allows, so it threw the pair away. The hand-marked positions disagree in the same way, which points to lens distortion or camera calibration. Raising the limit to 25 pixels finds all 174, but I only learned that from this clip, so it is not a test result and the code still uses 12.
+**Clip 2 failed because the camera calibration is slightly off.** YOLO saw the ball, but the published camera angles and positions made the two cameras disagree by more than the 12 pixels the code allows, so it threw those frames away. Correcting lens distortion alone did not solve it. The code now fine-tunes the two cameras against each other, using the ball they both see, before it decides which detections belong together.
 
-Not measured on real video: passes, shots, goals, player positions and whether each player keeps the same identity. In clip 2 the code made 27 player tracks in 7 seconds, so some players were probably split. The 3D reference uses the same camera calibration as the code, so these distances leave out calibration error.
+**Clip 3 is the fair test of that fix.** I chose it before writing the fix, kept it out of the work, and locked the code before running YOLO on it. The cameras disagree less here than in clip 2, so I also ran the old code on it: that put the ball within 1 m in 143 of 165 frames, against all 165 with the fix. On clip 2 the fixed code finds all 174, but that clip was used to build the fix, so it is not a test result.
+
+The fix only helps the cameras agree on which ball is which. Positions in metres still use the original calibration, so a badly calibrated camera still gives wrong distances.
+
+Not measured on real video: passes, shots, goals, player positions and whether each player keeps the same identity. The code made 27 player tracks in clip 2 and 24 in clip 3, so some players were probably split. The 3D reference uses the same camera calibration as the code, so these distances leave out calibration error.
 
 To repeat the test, see [`benchmarks/issia.py`](benchmarks/issia.py). The footage is for non-commercial research only and is not included or shown here.
 
@@ -87,11 +92,11 @@ python -m futsal review my-match
 
 ## Limits
 
-- Tested on about 10 seconds of real football and no real futsal.
+- Tested on about 17 seconds of one real football match and no real futsal.
 - A defender standing next to the ball can be counted as a turnover.
 - Teams are assumed to keep the same end. Analyse each half separately.
 - A goalkeeper in a different colour may end up with no team.
-- Lens distortion is not corrected. Near the edge of the picture this can lose the ball.
+- Lens distortion is not corrected, and distances are only as good as the camera calibration.
 
 ## Tests
 
