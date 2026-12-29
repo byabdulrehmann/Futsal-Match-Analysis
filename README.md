@@ -2,9 +2,9 @@
 
 Two fixed cameras in, a full match report out: where every player and the ball were, in metres, plus passes, shots, goals and possession.
 
-![Map of a real football match: the ball path found by the code follows the hand-marked positions](docs/real-match.png)
+![Three frames of a real handball match with a ring under each tracked player, above a map comparing them with the labelled positions](docs/real-handball.jpg)
 
-*Seven seconds of a real football match, from a clip the code had never seen. Orange is the ball path the code found, and the white rings are the ball marked by hand. White and green dots are the two teams, and grey dots are people it put in neither team.*
+*A real handball match filmed by one camera, from a clip the code had never seen. The frames are 5, 15 and 25 seconds in, cropped to the play. Orange rings are the people the code tracked. The map shows the middle frame: orange is where the code put them, white is where the dataset's labels put them. Video: TeamTrack, by Atom Scott and co-authors.*
 
 I first built a system like this for a client. This is a new version written from scratch, with no client code, footage or data.
 
@@ -47,9 +47,13 @@ Ten one-minute matches, not used to tune the code:
 
 The simulated ball detectors are set to miss often: the first one sees the ball in about 61% of frames. The simulation also adds false alarms, hidden players and misread shirt numbers.
 
-**These numbers show that the method works, not how it would do on real footage.** For that, see the next section.
+**These numbers show that the method works, not how it would do on real footage.** For that, see the next two sections.
 
-## Results on a real match
+## Results on a real football match, two cameras
+
+![Map of a real football match: the ball path found by the code follows the hand-marked positions](docs/real-match.png)
+
+*Seven seconds of a real football match, from a clip the code had never seen. Orange is the ball path the code found, and the white rings are the ball marked by hand. White and green dots are the two teams, and grey dots are people it put in neither team.*
 
 I found no public two-camera futsal footage, so I tested on football: two facing Full HD cameras from the ISSIA dataset, with the ball marked by hand. All three clips are short and come from the same match.
 
@@ -68,7 +72,7 @@ I found no public two-camera futsal footage, so I tested on football: two facing
 
 The fix only helps the cameras agree on which ball is which. Positions in metres still use the original calibration, so a badly calibrated camera still gives wrong distances.
 
-Not measured on real video: passes, shots, goals, player positions and whether each player keeps the same identity. The code made 27 player tracks in clip 2 and 24 in clip 3, so some players were probably split. The 3D reference uses the same camera calibration as the code, so these distances leave out calibration error.
+Not measured on this footage: passes, shots, goals, player positions and whether each player keeps the same identity. The code made 27 player tracks in clip 2 and 24 in clip 3, so some players were probably split. The 3D reference uses the same camera calibration as the code, so these distances leave out calibration error.
 
 ![The same moment drawn from both cameras, with the ball path and players](docs/real-cameras.png)
 
@@ -77,6 +81,29 @@ Not measured on real video: passes, shots, goals, player positions and whether e
 To repeat the test and draw these pictures, see [`benchmarks/issia.py`](benchmarks/issia.py). The footage is for non-commercial research only, so no video frames are included or shown here.
 
 Sources: T. D'Orazio, M. Leo, N. Mosca, P. Spagnolo and P. L. Mazzeo, "A Semi-Automatic System for Ground Truth Generation of Soccer Video Sequences", AVSS 2009. Camera calibration, 3D ball positions and the football ball detector come from [SoccerNet-v3D](https://github.com/mguti97/SoccerNet-v3D) by Gutiérrez-Pérez and Agudo, 2025.
+
+## Results on a real handball match, one camera
+
+A handball court is the same size as a futsal court, and this match has labelled player positions, so it tests the one-camera mode and the player tracking. I set the camera up on one clip, locked the code, then ran and scored a second clip once.
+
+| 30 seconds, 301 frames | Unseen clip |
+|---|---|
+| Labelled players placed within 2 m | **73%** |
+| Labelled players placed within 1 m | 67% |
+| Typical distance from the label, for those placed | 0.45 m |
+| 95% of those within | 1.11 m |
+| Tracked people who match no labelled player | 2.0 a frame |
+| Identity switches | 32 |
+| Ball | **not tracked** |
+
+- **Players:** YOLO boxed 65% of the labelled players, and the tracking filled some of the gaps. They are small in this very wide picture.
+- **Identity:** 32 switches in 30 seconds is too many to trust one player's distance or speed over a whole match.
+- **Ball:** it is about 8 pixels wide and often in a hand. YOLO saw it in 3% of frames, and the tracked ball was never within 30 pixels of the real one. Passes and shots need the ball, so they were not tested.
+- **Distances:** I calibrated from the lines painted on the floor. The labels use the dataset's own calibration, so the error includes the difference between the two.
+
+To repeat it, see [`benchmarks/handball.py`](benchmarks/handball.py).
+
+Source: A. Scott and others, "TeamTrack: A Dataset for Multi-Sport Multi-Object Tracking in Full-pitch Videos", 2024. [Code](https://github.com/AtomScott/TeamTrack) and [data](https://www.kaggle.com/datasets/atomscott/teamtrack), MIT licence, copyright 2023 Atom Scott.
 
 ## Use your own footage
 
@@ -97,7 +124,8 @@ python -m futsal review my-match
 
 ## Limits
 
-- Tested on about 17 seconds of one real football match and no real futsal.
+- Tested on about 17 seconds of one real football match and 30 seconds of one real handball match, and no real futsal.
+- With one very wide camera, small players are missed, identities get mixed up and the ball is not found.
 - A defender standing next to the ball can be counted as a turnover.
 - Teams are assumed to keep the same end. Analyse each half separately.
 - A goalkeeper in a different colour may end up with no team.
