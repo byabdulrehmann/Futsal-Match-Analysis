@@ -2,9 +2,11 @@
 
 Two fixed cameras in, a full match report out: where every player and the ball were, in metres, plus passes, shots, goals and possession.
 
-![3D replay of a simulated match, with a shot on its way to the goal](docs/replay.png)
+![Map of a real football match: the ball path found by the code follows the hand-marked positions](docs/real-match.png)
 
-I first built a system like this for a client. This is a new version written from scratch, with no client code, footage or data. The match shown here is simulated.
+*Seven seconds of a real football match, from a clip the code had never seen. Orange is the ball path the code found, and the white rings are the ball marked by hand. White and green dots are the two teams, and grey dots are people it put in neither team.*
+
+I first built a system like this for a client. This is a new version written from scratch, with no client code, footage or data.
 
 ## Try it
 
@@ -68,7 +70,11 @@ The fix only helps the cameras agree on which ball is which. Positions in metres
 
 Not measured on real video: passes, shots, goals, player positions and whether each player keeps the same identity. The code made 27 player tracks in clip 2 and 24 in clip 3, so some players were probably split. The 3D reference uses the same camera calibration as the code, so these distances leave out calibration error.
 
-To repeat the test, see [`benchmarks/issia.py`](benchmarks/issia.py). The footage is for non-commercial research only and is not included or shown here.
+![The same moment drawn from both cameras, with the ball path and players](docs/real-cameras.png)
+
+*Clip 3 as each camera sees it, drawn from the code's results. The player positions have not been checked against a reference.*
+
+To repeat the test and draw these pictures, see [`benchmarks/issia.py`](benchmarks/issia.py). The footage is for non-commercial research only, so no video frames are included or shown here.
 
 Sources: T. D'Orazio, M. Leo, N. Mosca, P. Spagnolo and P. L. Mazzeo, "A Semi-Automatic System for Ground Truth Generation of Soccer Video Sequences", AVSS 2009. Camera calibration, 3D ball positions and the football ball detector come from [SoccerNet-v3D](https://github.com/mguti97/SoccerNet-v3D) by Gutiérrez-Pérez and Agudo, 2025.
 
@@ -87,8 +93,6 @@ python -m futsal review my-match
 - `skip` in the config drops frames from the start of a video, so both begin at the same moment.
 - `number model` is an optional YOLO classifier whose class names are shirt numbers. Without one, players have no numbers and are easier to mix up.
 - `python -m futsal inspect my-match` opens the 3D positions in Rerun, for debugging.
-
-![Review video: both cameras above a map of the pitch](docs/review.png)
 
 ## Limits
 
